@@ -1,0 +1,76 @@
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: system-monitor
+  namespace: exampleapp
+spec:
+  schedule: "0 */6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: monitor
+            image: docker.io/swtaylor/cronjob-monitor:latest
+            volumeMounts:
+            - name: output
+              mountPath: /data/output
+          restartPolicy: OnFailure
+          volumes:
+          - name: output
+            hostPath:
+              path: /output/ # This doesn't really matter as long as it is the same path as the web app below because this isn't a "real" hostpath as it is running in minikube
+
+--- 
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-app
+  namespace: exampleapp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-app
+  template:
+    metadata:
+      labels:
+        app: web-app
+    spec:
+      containers:
+      - name: web-app
+        image: docker.io/swtaylor/webapp:latest
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - name: output
+          mountPath: /data/output
+        restartPolicy: OnFailure
+        resources:
+          limits:
+            cpu: "0.5"
+          requests:
+            cpu: "0.25"
+      volumes:
+      - name: output
+        hostPath:
+          path: /output/
+
+---
+
+apiVersion: autoscaling/v1
+kind: HorizontalPodAutoscaler
+metadata:
+  annotations:
+  name: web-app
+  namespace: exampleapp
+spec:
+  maxReplicas: 4
+  minReplicas: 1
+  scaleTargetRef:
+    apiVersion: extensions/v1
+    kind: Deployment
+    name: node-example
+  targetCPUUtilizationPercentage: 1
